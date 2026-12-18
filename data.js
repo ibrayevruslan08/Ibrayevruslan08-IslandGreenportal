@@ -2,7 +2,7 @@
 window.IG = {
   updated: '2026-12-17',
   /* Google Apps Script web-app URL (see backend/SETUP.md). Empty = accounts and offers are kept in this browser only. */
-  api: '',
+  api: 'https://script.google.com/macros/s/AKfycbz_xc-QmBttuek2AJxXi8TuHxFJ8-_yA9lR103-kNOtSuV9edrCME7N4E3twIYYM1gP/exec',
   company: {
     name: 'Island Green Construction',
     tag: 'Часть Aykut Group · 20+ лет в строительстве на Северном Кипре',

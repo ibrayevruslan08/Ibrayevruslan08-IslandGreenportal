@@ -45,6 +45,7 @@ const ic = n => '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stro
 /* ---------- data ---------- */
 const PJ = Object.fromEntries(D.projects.map(p => [p.id, p]));
 const TY = {}; D.projects.forEach(p => p.types.forEach(t => TY[p.id + ':' + t.id] = t));
+D.projects.forEach(p => p.units.forEach(u => u.st0 = u.st));
 const UNITS = D.projects.flatMap(p => p.units.map(u => ({...u, pid:p.id, key:p.id + ':' + u.id})));
 const UK = Object.fromEntries(UNITS.map(u => [u.key, u]));
 const typeOf = u => TY[u.pid + ':' + u.t] || {name:'', cat:'', ext:[], int:[], plans:[], feat:[]};
@@ -124,40 +125,72 @@ async function sha(s){
   try {const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ig:' + s)); return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('')}
   catch (e) {let h = 0; for (const c of 'ig:' + s) h = (h * 31 + c.charCodeAt(0)) | 0; return 'x' + h}
 }
-async function api(action, body = {}){
+const API_ERR = {
+  net:'Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.', server:'Сервер временно недоступен. Попробуйте через минуту.',
+  exists:'Этот номер уже зарегистрирован. Нажмите «Войти» и введите пароль.', not_found:'Агент с таким номером не найден. Проверьте номер или зарегистрируйтесь.',
+  password:'Неверный пароль. Если забыли его, напишите администратору — он сбросит пароль.', blocked:'Доступ к порталу приостановлен. Свяжитесь с администратором.',
+  phone:'Укажите телефон полностью, с кодом страны.', fields:'Заполните имя и агентство.', auth:'Сессия устарела. Войдите ещё раз.'
+};
+async function api(action, body = {}, tries = 2){
   if (!D.api) return null;
-  try {
-    const r = await fetch(D.api, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action, ...body})});
-    return await r.json();
-  } catch (e) {return {ok:false, error:'net'}}
+  for (let t = 0; t < tries; t++) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 25000);
+    try {
+      const r = await fetch(D.api, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action, ...body}), signal:ctl.signal, redirect:'follow'});
+      clearTimeout(timer);
+      const j = await r.json(); if (j && j.error === 'server' && t < tries - 1) {await new Promise(r => setTimeout(r, 1200)); continue} return j;
+    } catch (e) {clearTimeout(timer); if (t < tries - 1) {await new Promise(r => setTimeout(r, 1200)); continue} return {ok:false, error:'net'}}
+  }
 }
+const phoneKey = p => {let d = String(p || '').replace(/\D/g, ''); if (d.length === 11 && d[0] === '8') d = '7' + d.slice(1); return d};
+const errText = r => API_ERR[r && r.error] || API_ERR.server;
+function mergeOffers(phone, list){if (!Array.isArray(list)) return; const k = 'ig-offers-' + phone, loc = store.get(k, []), ids = new Set(loc.map(o => o.id)); store.set(k, [...loc, ...list.filter(o => o && !ids.has(o.id))])}
 async function register(f){
-  const phone = normPhone(f.phone), hash = await sha(phone + ':' + f.pass);
-  const prof = {fn:f.fn.trim(), ln:f.ln.trim(), agency:f.agency.trim(), city:f.city.trim(), email:f.email.trim(), phone, created:today()};
+  const phone = '+' + phoneKey(f.phone), hash = await sha(phoneKey(f.phone) + ':' + f.pass);
+  const prof = {fn:f.fn.trim(), ln:(f.ln || '').trim(), agency:f.agency.trim(), city:(f.city || '').trim(), email:(f.email || '').trim(), phone, created:today()};
   if (D.api) {
     const r = await api('register', {agent:prof, hash});
-    if (!r || !r.ok) return r && r.error === 'exists' ? 'Агент с этим номером уже зарегистрирован. Войдите.' : 'Не удалось связаться с сервером. Попробуйте ещё раз.';
-    prof.id = r.id; prof.token = r.token;
+    if (!r || !r.ok) return errText(r);
+    ME = {...prof, ...r.agent, phone}; store.set('ig-me', ME); if (r.units) applyStatus(r.units); return '';
   }
   const users = store.get('ig-users', {});
-  if (!D.api && users[phone]) return 'Агент с этим номером уже зарегистрирован на этом устройстве. Войдите.';
+  if (users[phone]) return API_ERR.exists;
   users[phone] = {hash, prof}; store.set('ig-users', users);
   ME = prof; store.set('ig-me', ME); return '';
 }
-async function login(phone, pass){
-  phone = normPhone(phone); const hash = await sha(phone + ':' + pass);
+async function login(phoneIn, pass){
+  const phone = '+' + phoneKey(phoneIn), hash = await sha(phoneKey(phoneIn) + ':' + pass);
   if (D.api) {
     const r = await api('login', {phone, hash});
-    if (!r || !r.ok) return r && r.error === 'net' ? 'Нет связи с сервером.' : 'Неверный номер или пароль.';
-    ME = r.agent; store.set('ig-me', ME);
-    if (Array.isArray(r.offers)) {const loc = store.get('ig-offers-' + phone, []); const ids = new Set(loc.map(o => o.id)); store.set('ig-offers-' + phone, [...loc, ...r.offers.filter(o => !ids.has(o.id))])}
+    if (!r || !r.ok) return errText(r);
+    ME = {...r.agent, phone}; store.set('ig-me', ME); mergeOffers(phone, r.offers); if (r.units) applyStatus(r.units);
     return '';
   }
   const u = store.get('ig-users', {})[phone];
-  if (!u) return 'Агент с таким номером не найден на этом устройстве. Зарегистрируйтесь.';
+  if (!u) return API_ERR.not_found;
   if (u.hash !== hash) return 'Неверный пароль.';
   ME = u.prof; store.set('ig-me', ME); return '';
 }
+/* unit statuses set by the admin override the price list */
+let STATUS = store.get('ig-status', {});
+function applyStatus(map){
+  if (!map || typeof map !== 'object') return false; let ch = false;
+  STATUS = map; store.set('ig-status', map);
+  UNITS.forEach(u => {const st = map[u.key] || u.st0; if (u.st !== st) {u.st = st; ch = true}});
+  D.projects.forEach(p => p.units.forEach(u => {const st = map[p.id + ':' + u.id] || u.st0; if (st) u.st = st}));
+  return ch;
+}
+async function syncServer(){
+  if (!D.api) return;
+  if (ME && ME.token) {
+    const r = await api('me', {phone:ME.phone, token:ME.token}, 1);
+    if (r && r.ok) {ME = {...ME, ...r.agent, logo:r.agent.logo || ME.logo}; store.set('ig-me', ME); mergeOffers(ME.phone, r.offers); OFFERS = store.get(okey(), []); if (applyStatus(r.units) || true) rerender()}
+    else if (r && (r.error === 'auth' || r.error === 'blocked')) {toast(errText(r), 5000); logout()}
+  } else {
+    const r = await api('status', {}, 1); if (r && r.ok && applyStatus(r.units)) rerender();
+  }
+}
+function rerender(){if (route().v === 'admin') return; const y = scrollY; render(); scrollTo(0, y)}
 function logout(){ME = null; store.del('ig-me'); location.hash = '#/'; render()}
 function saveProfile(p){
   ME = {...ME, ...p}; store.set('ig-me', ME);
@@ -182,7 +215,7 @@ function storeOffer(status){
   const i = OFFERS.findIndex(o => o.id === OFFER.id); const copy = JSON.parse(JSON.stringify(OFFER));
   if (i >= 0) OFFERS[i] = copy; else OFFERS.unshift(copy);
   saveOffers(); saveDraft();
-  api('saveOffer', {agentId:ME && ME.id, phone:ME && ME.phone, token:ME && ME.token, offer:copy, summary:{name:offerName(copy), total:offerTotal(copy), units:copy.items.map(x => x.key).join(', ')}});
+  api('saveOffer', {agentId:ME && ME.id, phone:ME && ME.phone, token:ME && ME.token, offer:copy, summary:{name:offerName(copy), total:offerTotal(copy), units:copy.items.map(x => x.key).join(', ')}}).then(r => {if (r && (r.error === 'auth' || r.error === 'blocked')) {toast(errText(r), 5000); logout()}});
   return true;
 }
 
@@ -230,7 +263,7 @@ function landing(){
     ${brandHtml(true)}
     <div class="fc"><b>Отдел продаж Island Green</b>${D.company.phones.map(([p, l]) => `<a href="tel:${p.replace(/\s/g, '')}">${p} <small>${l}</small></a>`).join('')}</div>
     <div class="fc"><b>Почта и офис</b>${D.company.emails.map(e => `<a href="mailto:${e}">${e}</a>`).join('')}<span>${esc(D.company.address)}</span></div>
-    <div class="fc"><b>Данные</b><span>Цены и статусы — прайс-листы застройщика: Aquamarine ${PJ.aq.priceDate}, Green & Blue ${PJ.gb.priceDate}, Yalusa ${PJ.ya.priceDate}.</span></div>
+    <div class="fc"><b>Данные</b><a href="#/admin">Вход для администратора</a><span>Цены и статусы — прайс-листы застройщика: Aquamarine ${PJ.aq.priceDate}, Green & Blue ${PJ.gb.priceDate}, Yalusa ${PJ.ya.priceDate}.</span></div>
   </div></footer></div>`;
 }
 
@@ -245,20 +278,21 @@ function authHtml(mode){
     <label class="fl"><span>Агентство</span><input name="agency" autocomplete="organization" required></label>
     <div class="two"><label class="fl"><span>Город / страна</span><input name="city"></label><label class="fl"><span>Email</span><input name="email" type="email" autocomplete="email"></label></div>` : ''}
     <label class="fl"><span>Телефон / WhatsApp</span><input name="phone" type="tel" autocomplete="tel" placeholder="+7 900 000 00 00" required></label>
-    <label class="fl"><span>Пароль</span><input name="pass" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" minlength="6" required></label>
+    <label class="fl"><span>Пароль${reg ? ' (минимум 6 символов)' : ''}</span><span class="pw"><input name="pass" type="password" autocomplete="${reg ? 'new-password' : 'current-password'}" minlength="6" required><button type="button" class="eyeb" data-act="eyepass" aria-label="Показать пароль">${ic('eye')}</button></span></label>
     ${reg ? '<label class="cons"><input type="checkbox" name="ok" checked> Согласен на передачу моих контактов застройщику Island Green</label>' : ''}
     <div class="err" id="autherr"></div>
     <button class="btn gold wide">${reg ? 'Создать кабинет' : 'Войти'}</button>
+    ${reg ? '' : '<p class="forgot">Забыли пароль? Напишите администратору портала — он сбросит пароль, и вы войдёте с новым.</p>'}
     <p class="switch">${reg ? 'Уже есть аккаунт? <a href="#/login">Войти</a>' : 'Нет аккаунта? <a href="#/register">Зарегистрироваться</a>'}</p>
-    ${D.api ? '' : '<p class="hint">Пока сервер не подключён, аккаунт и КП хранятся в этом браузере.</p>'}
   </form></div>`;
 }
 async function submitAuth(f){
   const fd = Object.fromEntries(new FormData(f)); const err = $('#autherr'); err.textContent = '';
   const reg = f.dataset.mode === 'reg';
-  if (normPhone(fd.phone).replace('+', '').length < 8) return err.textContent = 'Укажите телефон с кодом страны.';
+  if (phoneKey(fd.phone).length < 9) return err.textContent = 'Укажите телефон полностью, с кодом страны, например +7 900 123 45 67.';
   if ((fd.pass || '').length < 6) return err.textContent = 'Пароль — минимум 6 символов.';
-  if (reg && (!fd.fn || !fd.agency)) return err.textContent = 'Заполните имя и агентство.';
+  if (reg && fd.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(fd.email.trim())) return err.textContent = 'Проверьте email.';
+  if (reg && (!fd.fn.trim() || !fd.agency.trim())) return err.textContent = 'Заполните имя и агентство.';
   if (reg && !fd.ok) return err.textContent = 'Нужно согласие на передачу контактов.';
   const b = $('button', f); b.disabled = true; b.textContent = 'Подождите…';
   const e = reg ? await register(fd) : await login(fd.phone, fd.pass);
@@ -512,13 +546,32 @@ async function download(blob){
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
 }
 function waText(){
-  const L = ['Коммерческое предложение' + (OFFER.brand === 'ig' ? ' · Island Green Construction' : ''), ''];
-  OFFER.items.forEach(it => {const u = UK[it.key], s = schedule(it.price, it.plan), p = PJ[u.pid];
-    L.push('▪ ' + p.name + ' — ' + typeOf(u).name + ' ' + ulabel(u) + ' (' + kindOf(u) + ', ' + u.rooms + ', ' + m2(u.net) + ')');
-    L.push('  Цена: ' + money(s.total) + (s.disc ? ' (скидка ' + money(s.disc) + ')' : ''));
-    L.push('  ' + planSummary(s) + (s.n ? ': ' + instText(s) + ', до ' + dmy(s.end) : '') + '.'); L.push('')});
-  if (OFFER.note) L.push(OFFER.note, '');
-  L.push(ME.fn + ' ' + (ME.ln || '') + (ME.agency ? ', ' + ME.agency : '') + ' · ' + ME.phone);
+  const ig = OFFER.brand === 'ig', many = OFFER.items.length > 1, L = [];
+  L.push('*Коммерческое предложение*' + (ig ? '\nIsland Green Construction · Северный Кипр' : ' · Северный Кипр'));
+  OFFER.items.forEach((it, i) => {
+    const u = UK[it.key]; if (!u) return; const s = schedule(it.price, it.plan), p = PJ[u.pid], t = typeOf(u);
+    L.push('');
+    L.push((many ? (i + 1) + '. ' : '🏠 ') + '*' + t.name + ', ' + ulabel(u) + '*');
+    L.push(p.name + ' · ' + p.place);
+    L.push([kindOf(u) !== t.cat ? kindOf(u) : '', u.rooms, m2(u.net), u.land ? 'участок ' + m2(u.land) : '', u.ter ? 'терраса ' + m2(u.ter) : '', u.roof ? 'крыша ' + m2(u.roof) : ''].filter(Boolean).join(' · '));
+    L.push('');
+    L.push('💷 Цена: *' + money(s.total) + '*' + (s.disc ? ' (скидка ' + money(s.disc) + ')' : ''));
+    if (!s.inst.length) {L.push('💳 Оплата: 100% — бронь ' + money(s.dep) + ', остаток ' + money(s.total - s.dep) + ' до ' + dmy(s.rows[s.rows.length - 1].d))}
+    else {
+      L.push('💳 Рассрочка' + (s.markup ? '' : ' 0%') + ':');
+      L.push('• бронь: ' + money(s.dep) + ' — сразу');
+      if (s.downTotal - s.dep > 0.5) L.push('• первый взнос: ' + money(s.downTotal - s.dep) + ' — до ' + dmy(s.rows.find(r => r.k === 'down').d) + ' (вместе с бронью ' + s.downPct + '%)');
+      const pre = s.rows.filter(r => r.k === 'pre' || r.k === 'inst'), post = s.rows.filter(r => r.k === 'post');
+      if (pre.length) L.push('• ' + pre.length + ' ' + plural(pre.length, 'платёж', 'платежа', 'платежей') + ' по ' + money(pre[0].a) + ' ' + everyName(s.every) + (post.length ? ' до ключей' : '') + ', с ' + dmy(pre[0].d).slice(3));
+      if (post.length) L.push('• ' + post.length + ' ' + plural(post.length, 'платёж', 'платежа', 'платежей') + ' по ' + money(post[0].a) + ' ' + everyName(s.every) + ' после ключей');
+      L.push('• последний платёж: ' + dmy(s.end));
+    }
+  });
+  if (many) {L.push(''); L.push('Итого по предложению: *' + money(offerTotal(OFFER)) + '*')}
+  if (OFFER.note) {L.push(''); L.push('💬 ' + OFFER.note)}
+  L.push(''); L.push('📎 Фото, планировки и полный график платежей — в PDF.');
+  L.push(''); L.push('Ваш агент: *' + [ME.fn, ME.ln].filter(Boolean).join(' ') + '*' + (ME.agency ? ', ' + ME.agency : ''));
+  L.push('📞 ' + ME.phone);
   return L.join('\n');
 }
 async function doPdf(){if (!storeOffer()) return; const b = await buildPdf(); if (b && await download(b)) {storeOffer('sent'); toast('PDF скачан и сохранён в «Мои КП»')}}
@@ -561,6 +614,58 @@ function lightbox(list, i){
   go(i); dlg._lb = go; dlg._i = () => i;
 }
 
+
+/* ---------- admin ---------- */
+let ADM = {key:sessionStorage.getItem('ig-admin') || '', tab:'agents', data:null, q:'', p:'aq', busy:false, err:''};
+const fdt = v => {if (!v) return '—'; const d = new Date(v); return isNaN(d) ? esc(v) : pad(d.getDate()) + '.' + pad(d.getMonth() + 1) + '.' + d.getFullYear() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes())};
+async function adminLoad(){
+  ADM.busy = true; ADM.err = ''; if (route().v === 'admin') render();
+  const r = await api('admin', {admin:ADM.key});
+  ADM.busy = false;
+  if (r && r.ok) {ADM.data = r; applyStatus(r.units); sessionStorage.setItem('ig-admin', ADM.key)}
+  else {ADM.err = r && r.error === 'admin' ? 'Неверный пароль администратора.' : errText(r); if (r && r.error === 'admin') {ADM.key = ''; sessionStorage.removeItem('ig-admin')}}
+  if (route().v === 'admin') render();
+}
+function adminView(){
+  const top = `<header class="adm-top"><div class="wrap">${brandHtml(true)}<b class="adm-title">Админка</b>${ADM.data ? `<nav>${[['agents', 'Агенты'], ['offers', 'КП'], ['units', 'Объекты']].map(([k, n]) => `<button aria-pressed="${ADM.tab === k}" data-act="atab" data-k="${k}">${n}</button>`).join('')}</nav><div class="adm-r"><button class="btn sm ghost-w" data-act="aload">Обновить</button><button class="btn sm ghost-w" data-act="aout">Выйти</button></div>` : '<div class="adm-r"><a class="btn sm ghost-w" href="#/">На сайт</a></div>'}</div></header>`;
+  if (!D.api) return top + `<main class="wrap adm"><section class="card adm-login"><h3>Сервер ещё не подключён</h3><p>Админка работает через Google Таблицу. Подключите её по инструкции <b>backend/SETUP.md</b> в репозитории и вставьте адрес сервера в <b>data.js</b>.</p></section></main>`;
+  if (!ADM.data) return top + `<main class="wrap adm"><form class="card adm-login" id="admf"><div class="eyebrow dk">Island Green · портал агента</div><h3>Вход администратора</h3><label class="fl"><span>Пароль администратора</span><span class="pw"><input name="key" type="password" autocomplete="current-password" value="${esc(ADM.key)}" required><button type="button" class="eyeb" data-act="eyepass" aria-label="Показать пароль">${ic('eye')}</button></span></label><div class="err">${esc(ADM.err)}</div><button class="btn gold wide"${ADM.busy ? ' disabled' : ''}>${ADM.busy ? 'Проверяю…' : 'Войти'}</button></form></main>`;
+  const d = ADM.data, ag = d.agents || [], of = d.offers || [], wk = Date.now() - 7 * 864e5;
+  const sold = UNITS.filter(u => u.st === 's').length, av = UNITS.filter(u => u.st === 'a').length;
+  const kpi = `<div class="adm-k"><div><b>${ag.length}</b><span>агентов</span></div><div><b>${ag.filter(a => new Date(a.created) > wk).length}</b><span>новых за 7 дней</span></div><div><b>${of.length}</b><span>КП собрано</span></div><div><b>${av}</b><span>свободно · продано ${sold}</span></div></div>`;
+  let body = '';
+  const q = ADM.q.toLowerCase();
+  if (ADM.tab === 'agents') {
+    const list = ag.filter(a => !q || Object.values(a).join(' ').toLowerCase().includes(q)).sort((a, b) => String(b.created).localeCompare(String(a.created)));
+    body = `<div class="adm-bar"><label class="srch">${ic('eye')}<input type="search" data-adm="q" placeholder="Поиск: имя, агентство, телефон, email" value="${esc(ADM.q)}"></label><button class="btn sm line" data-act="acsv">${ic('copy')} Скопировать таблицу</button></div>
+    <div class="scroll"><table class="ut adm-t"><thead><tr><th>Агент</th><th>Агентство</th><th>Телефон</th><th>Email</th><th>Регистрация</th><th>Последний вход</th><th>КП</th><th></th></tr></thead><tbody>${list.map(a => {const ph = String(a.phone || '').replace(/\D/g, ''); return `<tr class="${a.blocked ? 'blk' : ''}"><td><b>${esc(a.fn + ' ' + a.ln)}</b>${a.role ? `<small>${esc(a.role)}</small>` : ''}${a.city ? `<small>${esc(a.city)}</small>` : ''}</td><td>${esc(a.agency)}</td><td class="nw"><a href="https://wa.me/${ph}" target="_blank" rel="noopener">${ic('wa')} ${esc(a.phone)}</a></td><td>${a.email ? `<a href="mailto:${esc(a.email)}">${esc(a.email)}</a>` : '—'}</td><td class="nw">${fdt(a.created)}</td><td class="nw">${fdt(a.lastLogin)}${a.logins ? `<small>${esc(a.logins)} ${plural(+a.logins, 'вход', 'входа', 'входов')}</small>` : ''}</td><td>${esc(a.offers || 0)}</td><td class="nw"><button class="mini" title="Сбросить пароль" data-act="areset" data-id="${esc(a.id)}">${ic('lock')}</button> <button class="mini${a.blocked ? ' on' : ''}" title="${a.blocked ? 'Разблокировать' : 'Заблокировать'}" data-act="ablock" data-id="${esc(a.id)}" data-b="${a.blocked ? 0 : 1}">${ic('x')}</button> <button class="mini" title="Удалить агента" data-act="adel" data-id="${esc(a.id)}">${ic('trash')}</button></td></tr>`}).join('') || '<tr><td colspan="8" class="muted">Пока никто не зарегистрировался.</td></tr>'}</tbody></table></div>`;
+  } else if (ADM.tab === 'offers') {
+    const list = of.filter(o => !q || Object.values(o).join(' ').toLowerCase().includes(q)).sort((a, b) => String(b.updated).localeCompare(String(a.updated)));
+    body = `<div class="adm-bar"><label class="srch">${ic('eye')}<input type="search" data-adm="q" placeholder="Поиск: агент, объект" value="${esc(ADM.q)}"></label></div>
+    <div class="scroll"><table class="ut adm-t"><thead><tr><th>Обновлено</th><th>Агент</th><th>Объекты</th><th>Сумма</th><th>Оформление</th><th>Статус</th></tr></thead><tbody>${list.map(o => `<tr><td class="nw">${fdt(o.updated)}</td><td><b>${esc(o.agent)}</b><small>${esc(o.phone)}</small></td><td>${esc(o.units.split(', ').map(k => UK[k] ? uname(UK[k]) + ' (' + PJ[UK[k].pid].name + ')' : k).join('; '))}</td><td class="nw">${money(o.total)}</td><td>${esc(o.brand)}</td><td>${esc(o.status)}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">КП пока нет.</td></tr>'}</tbody></table></div>`;
+  } else {
+    const p = PJ[ADM.p];
+    body = `<div class="adm-bar"><div class="seg">${D.projects.map(x => `<button aria-pressed="${ADM.p === x.id}" data-act="aproj" data-p="${x.id}">${esc(x.name)}</button>`).join('')}</div><span class="muted">Статус сразу меняется на сайте у всех агентов. Прайс-лист: ${esc(p.priceDate)}.</span></div>
+    <div class="scroll"><table class="ut adm-t"><thead><tr><th>Юнит</th><th>Тип</th><th>Площадь</th><th>Цена</th><th>По прайсу</th><th>Статус на сайте</th></tr></thead><tbody>${UNITS.filter(u => u.pid === p.id).map(u => `<tr class="st-${u.st}"><td><b>${esc(ulabel(u))}</b></td><td>${esc(typeOf(u).name)}<small>${esc(u.rooms)}</small></td><td class="nw">${esc(m2(u.net))}</td><td class="nw">${u.price ? money(u.price) : '—'}</td><td>${ST[u.st0]}</td><td><select class="ast st-${u.st}" data-akey="${u.key}">${['a', 'r', 's'].map(k => `<option value="${k}"${u.st === k ? ' selected' : ''}>${ST[k]}</option>`).join('')}</select>${STATUS[u.key] && STATUS[u.key] !== u.st0 ? '<small>изменено вручную</small>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  return top + `<main class="wrap adm">${kpi}<section class="card">${body}</section></main>`;
+}
+function agentsCsv(){
+  const ag = (ADM.data && ADM.data.agents) || [];
+  return [['Имя', 'Фамилия', 'Агентство', 'Город', 'Телефон', 'Email', 'Регистрация', 'Последний вход', 'КП'].join('\t'), ...ag.map(a => [a.fn, a.ln, a.agency, a.city, a.phone, a.email, fdt(a.created), fdt(a.lastLogin), a.offers || 0].join('\t'))].join('\n');
+}
+async function adminAct(a, t){
+  if (a === 'atab') {ADM.tab = t.dataset.k; ADM.q = ''; render(); return}
+  if (a === 'aproj') {ADM.p = t.dataset.p; render(); return}
+  if (a === 'aload') {adminLoad(); return}
+  if (a === 'aout') {ADM = {...ADM, key:'', data:null}; sessionStorage.removeItem('ig-admin'); render(); return}
+  if (a === 'acsv') {try {await navigator.clipboard.writeText(agentsCsv()); toast('Таблица скопирована — вставьте в Excel или Google Таблицу')} catch (e) {toast('Не удалось скопировать')} return}
+  const ag = ((ADM.data && ADM.data.agents) || []).find(x => x.id === t.dataset.id);
+  if (a === 'areset' && ag) {showDlg(`<form class="wad" id="resetf" data-id="${esc(ag.id)}"><h3>Новый пароль</h3><p>Для ${esc(ag.fn + ' ' + ag.ln)}, ${esc(ag.phone)}. Сообщите агенту новый пароль — он сможет поменять данные в профиле.</p><label class="fl"><span>Новый пароль (минимум 6 символов)</span><input name="np" minlength="6" required value="${Math.random().toString(36).slice(2, 10)}"></label><div class="err" id="reseterr"></div><div class="wad-a"><button class="btn gold">Сохранить пароль</button></div></form>`); return}
+  if (a === 'ablock' && ag) {const r = await api('block', {admin:ADM.key, id:ag.id, blocked:t.dataset.b === '1'}); toast(r && r.ok ? (t.dataset.b === '1' ? 'Агент заблокирован' : 'Агент разблокирован') : errText(r)); adminLoad(); return}
+  if (a === 'adel' && ag) {if (!t.classList.contains('sure')) {t.classList.add('sure'); toast('Нажмите ещё раз, чтобы удалить агента ' + ag.fn); setTimeout(() => t.classList.remove('sure'), 3000); return} const r = await api('deleteAgent', {admin:ADM.key, id:ag.id}); toast(r && r.ok ? 'Агент удалён' : errText(r)); adminLoad(); return}
+}
+
 /* ---------- router ---------- */
 function route(){
   const h = location.hash.replace(/^#\/?/, '');
@@ -569,6 +674,8 @@ function route(){
 }
 function render(){
   const r = route(), app = $('#app');
+  if (r.v === 'admin') {dlgClose(); document.title = 'Админка · Island Green'; if (D.api && ADM.key && !ADM.data && !ADM.busy && !ADM.err) {adminLoad(); return} app.innerHTML = adminView(); return}
+  document.title = 'Island Green · портал агента';
   if (r.v === 'login' || r.v === 'register') {
     if (ME) {location.hash = '#/units'; return}
     app.innerHTML = landing(); showDlg(authHtml(r.v === 'register' ? 'reg' : 'login'), 'authd'); bindNav(); return;
@@ -598,6 +705,7 @@ document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act],[data-f] button'); if (!t) return;
   if (t.closest('[data-f]') && !t.dataset.act) {const f = t.closest('[data-f]').dataset.f; F[f] = t.dataset.v; store.set('ig-filter', F); rerenderUnits(); return}
   const a = t.dataset.act;
+  if (/^a(tab|proj|load|out|csv|reset|block|del)$/.test(a)) return adminAct(a, t);
   if (a === 'login') {location.hash = '#/login'; return}
   if (a === 'reg') {location.hash = '#/register'; return}
   if (a === 'dclose') {dlgClose(); if (/^#\/(login|register)/.test(location.hash)) location.hash = '#/'; return}
@@ -617,14 +725,16 @@ document.addEventListener('click', async e => {
   if (a === 'newkp') {if (OFFER.items.length) storeOffer(); OFFER = blankOffer(); saveDraft(); render(); toast('Начато новое КП'); return}
   if (a === 'open' || a === 'dup') {const o = OFFERS.find(x => x.id === t.dataset.id); if (!o) return; OFFER = JSON.parse(JSON.stringify(o)); if (a === 'dup') {OFFER.id = uid('KP'); OFFER.title = (o.title || offerName(o)) + ' (копия)'; OFFER.status = 'draft'; OFFER.created = today()} saveDraft(); location.hash = '#/offer'; return}
   if (a === 'sharewa') {if (!(await shareWa())) {await download(WAFILE); toast('Не удалось открыть «Поделиться» — PDF скачан, прикрепите его в WhatsApp')} return}
+  if (a === 'eyepass') {const i = t.parentElement.querySelector('input'); i.type = i.type === 'password' ? 'text' : 'password'; return}
   if (a === 'copywa') {try {await navigator.clipboard.writeText(waText()); toast('Текст скопирован')} catch (x) {toast('Не удалось скопировать — выделите текст вручную')} return}
-  if (a === 'del') {if (!t.classList.contains('sure')) {t.classList.add('sure'); t.title = 'Нажмите ещё раз, чтобы удалить'; toast('Нажмите ещё раз, чтобы удалить КП'); setTimeout(() => t.classList.remove('sure'), 3000); return} OFFERS = OFFERS.filter(x => x.id !== t.dataset.id); saveOffers(); render(); return}
+  if (a === 'del') {if (t.classList.contains('sure')) api('deleteOffer', {id:t.dataset.id, phone:ME.phone, token:ME.token}); if (!t.classList.contains('sure')) {t.classList.add('sure'); t.title = 'Нажмите ещё раз, чтобы удалить'; toast('Нажмите ещё раз, чтобы удалить КП'); setTimeout(() => t.classList.remove('sure'), 3000); return} OFFERS = OFFERS.filter(x => x.id !== t.dataset.id); saveOffers(); render(); return}
   if (a === 'flt') {F.p = t.dataset.p; F.st = 'a'; store.set('ig-filter', F); return}
   if (a === 'rmlogo') {saveProfile({logo:''}); render(); return}
 });
 function rerenderUnits(){const v = $('.v-units'); if (!v) return; v.innerHTML = unitsView(); const s = $('[data-f="q"]'); if (s && document.activeElement !== s && F.q) {}}
 document.addEventListener('input', e => {
   if (e.target.dataset.c) return calcInput(e);
+  if (e.target.dataset.adm === 'q') {ADM.q = e.target.value; const pos = e.target.selectionStart; render(); const i = $('[data-adm=q]'); i.focus(); i.setSelectionRange(pos, pos); return}
   if (e.target.dataset.f === 'q') {F.q = e.target.value; store.set('ig-filter', F); const g = $('#ugrid'); const us = filtered(); g.innerHTML = us.map(unitCard).join('') || '<div class="empty">Ничего не найдено.</div>'; $('.cnt').textContent = us.length + ' ' + plural(us.length, 'юнит', 'юнита', 'юнитов'); return}
   if (e.target.dataset.o) {OFFER[e.target.dataset.o] = e.target.value; saveDraft()}
 });
@@ -632,24 +742,29 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.c) return calcInput(e);
   if (el.tagName === 'SELECT' && el.dataset.f) {F[el.dataset.f] = el.dataset.f === 'max' ? +el.value : el.value; store.set('ig-filter', F); rerenderUnits(); return}
+  if (el.dataset.akey) {const k = el.dataset.akey, v = el.value; el.disabled = true; api('setStatus', {admin:ADM.key, key:k, status:v}).then(r => {if (r && r.ok) {applyStatus(r.units); toast(uname(UK[k]) + ': ' + ST[v])} else toast(errText(r)); render()}); return}
   if (el.name === 'brand') {OFFER.brand = el.value; saveDraft(); render(); return}
   if (el.dataset.show) {OFFER.show[el.dataset.show] = el.checked; saveDraft(); return}
   if (el.id === 'logof' && el.files[0]) {
     const f = el.files[0]; const r = new FileReader();
-    r.onload = () => {const i = new Image(); i.onload = () => {const c = document.createElement('canvas'), s = Math.min(1, 600 / Math.max(i.width, i.height)); c.width = i.width * s; c.height = i.height * s; c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); saveProfile({logo:c.toDataURL('image/png')}); render(); toast('Логотип сохранён')}; i.src = r.result};
+    r.onload = () => {const i = new Image(); i.onload = () => {let px = 420, d = ''; for (; px >= 120; px -= 60) {const c = document.createElement('canvas'), s = Math.min(1, px / Math.max(i.width, i.height)); c.width = Math.round(i.width * s); c.height = Math.round(i.height * s); c.getContext('2d').drawImage(i, 0, 0, c.width, c.height); d = c.toDataURL('image/png'); if (d.length > 46000) d = c.toDataURL('image/webp', .9); if (d.length < 46000) break} saveProfile({logo:d}); render(); toast('Логотип сохранён')}; i.src = r.result};
     r.readAsDataURL(f);
   }
 });
 document.addEventListener('submit', e => {
   e.preventDefault();
   if (e.target.id === 'authf') return submitAuth(e.target);
+  if (e.target.id === 'admf') {ADM.key = new FormData(e.target).get('key'); adminLoad(); return}
+  if (e.target.id === 'resetf') {const f = e.target, np = new FormData(f).get('np'), ag = ADM.data.agents.find(x => x.id === f.dataset.id); if (String(np).length < 6) {$('#reseterr').textContent = 'Минимум 6 символов.'; return} (async () => {const r = await api('resetPassword', {admin:ADM.key, id:ag.id, hash:await sha(phoneKey(ag.phone) + ':' + np)}); if (r && r.ok) {dlgClose(); toast('Пароль изменён: ' + np, 8000)} else $('#reseterr').textContent = errText(r)})(); return}
   if (e.target.id === 'proff') {const fd = Object.fromEntries(new FormData(e.target)); saveProfile(fd); toast('Профиль сохранён'); render()}
 });
 dlg.addEventListener('click', e => {if (e.target === dlg) {dlgClose(); if (/^#\/(login|register)/.test(location.hash)) location.hash = '#/'}});
 dlg.addEventListener('close', () => {if (/^#\/(login|register)/.test(location.hash) && !ME) history.replaceState(null, '', '#/')});
 document.addEventListener('keydown', e => {if (dlg.open && dlg._lb && dlg.classList.contains('lbd')) {if (e.key === 'ArrowLeft') dlg._lb(dlg._i() - 1); if (e.key === 'ArrowRight') dlg._lb(dlg._i() + 1)}});
 
+applyStatus(STATUS);
 if (ME) loadMine(); else OFFER = blankOffer();
 render();
+syncServer();
 window.IGAPP = {schedule, defPlan, UNITS, UK};
 })();

@@ -459,3 +459,36 @@ table.ut tr.st-r td{color:var(--warn)}
 .wad p{color:var(--mut);margin:0 0 14px}
 .wad pre{white-space:pre-wrap;font:13.5px/1.5 var(--sans);background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:14px;max-height:260px;overflow:auto}
 .wad-a{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+.pw{position:relative;display:block}
+.pw input{padding-right:46px}
+.eyeb{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:40px;height:40px;border:0;background:none;color:var(--mut);display:grid;place-items:center}
+.forgot{font-size:12.5px;color:var(--mut);margin:0}
+
+/* admin */
+.adm-top{background:var(--deep);color:#fff;padding:14px 0;position:sticky;top:0;z-index:20}
+.adm-top .wrap{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.adm-top .brand img{height:34px}
+.adm-title{font:600 18px var(--serif);color:var(--goldl)}
+.adm-top nav{display:flex;gap:4px;background:rgba(255,255,255,.07);border-radius:999px;padding:4px}
+.adm-top nav button{border:0;background:none;color:rgba(255,255,255,.75);padding:8px 16px;border-radius:999px;font-weight:600;font-size:14px}
+.adm-top nav button[aria-pressed=true]{background:var(--gold);color:var(--deep)}
+.adm-r{margin-left:auto;display:flex;gap:8px}
+.adm{padding-top:26px;padding-bottom:60px}
+.adm-login{max-width:440px;margin:40px auto}
+.adm-login h3{font-size:28px;margin:6px 0 16px}
+.adm-k{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:18px}
+.adm-k div{background:#fff;border-radius:14px;padding:16px 18px;box-shadow:var(--sh)}
+.adm-k b{display:block;font:600 30px var(--serif);color:var(--navy)}
+.adm-k span{font-size:13px;color:var(--mut)}
+.adm-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px}
+.adm-bar .srch{max-width:480px}
+.scroll{overflow-x:auto}
+table.adm-t{min-width:860px}
+table.adm-t td small{display:block;color:var(--mut);font-size:12px}
+table.adm-t td a{color:var(--navy);text-decoration:none;display:inline-flex;gap:6px;align-items:center}
+table.adm-t td a svg{color:var(--wa);width:16px;height:16px}
+table.adm-t .nw{white-space:nowrap}
+table.adm-t tr.blk td{opacity:.5}
+.ast{border:1px solid #DCD3C3;border-radius:8px;padding:6px 8px;font-weight:600;background:#fff}
+.ast.st-a{color:var(--ok)}.ast.st-r{color:var(--warn)}.ast.st-s{color:#777}
+@media (max-width:640px){.adm-k{grid-template-columns:1fr 1fr}.adm-top nav{order:3;width:100%;justify-content:center}}

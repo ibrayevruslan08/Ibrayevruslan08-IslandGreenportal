@@ -257,7 +257,7 @@ async function pages(O, ME, X){
     y += 120;
     /* schedule */
     const ex = S.extras ? X.extrasFor(u.pid, s.net) : [];
-    const exH = ex.length ? 110 + ex.length * 40 : 0;
+    const exH = ex.length ? 140 + ex.length * 40 : 0;
     if (S.schedule) {
       const cols = [[M, 'left', '№'], [M + 60, 'left', 'Дата'], [M + 220, 'left', 'Платёж'], [W - M - 340, 'right', 'Сумма'], [W - M - 170, 'right', 'Оплачено'], [W - M, 'right', 'Остаток']];
       const head = yy => {box(ctx, M - 16, yy, W - 2 * M + 32, 48, 10, C.cream); cols.forEach(([x, a, n]) => text(ctx, n.toUpperCase(), x, yy + 31, {a, s:13, w:600, c:C.goldd, ls:2})); return yy + 48};
@@ -287,7 +287,8 @@ async function pages(O, ME, X){
       box(ctx, M - 16, y, W - 2 * M + 32, exH - 20, 16, C.paper, C.line);
       text(ctx, 'ДОПОЛНИТЕЛЬНЫЕ РАСХОДЫ ПОКУПАТЕЛЯ', M + 10, y + 46, {s:14, w:600, c:C.goldd, ls:3});
       let ey = y + 92;
-      ex.forEach(e => {text(ctx, e.n, M + 10, ey, {s:17, c:C.ink, max:440}); text(ctx, e.pct ? e.pct + '% · ≈ ' + X.money(e.amt) : e.gbp ? X.money(e.gbp) : e.text, M + 470, ey, {s:17, w:600, c:C.navy, max:300}); text(ctx, e.when, W - M - 10, ey, {a:'right', s:15, c:C.mut, max:310}); ey += 40});
+      ex.forEach(e => {text(ctx, e.n, M + 10, ey, {s:17, c:C.ink, max:440}); text(ctx, e.pct ? String(e.pct).replace('.', ',') + '% · ≈ ' + X.money(e.amt) : e.gbp ? (e.from ? 'от ' : '') + X.money(e.gbp) : e.text, M + 470, ey, {s:17, w:600, c:C.navy, max:300}); text(ctx, e.when, W - M - 10, ey, {a:'right', s:15, c:C.mut, max:310}); ey += 40});
+      wrap(ctx, 'Ориентировочно, от цены по договору. Титул: 4% за первую недвижимость, 5,5% за вторую (сниженная ставка до 05.01.2027); платится по ставке на дату переоформления.', M + 10, ey - 6, W - 2 * M - 20, 20, {s:13, c:C.mut, lines:2});
       y += exH;
     }
     if (y < HH - 190) wrap(ctx, 'Расчёт предварительный. Цена, наличие и график оплаты фиксируются в договоре' + (ig ? ' с Island Green Construction' : '') + ' на дату сделки.', M, Math.max(y + 10, HH - 200), W - 2 * M, 24, {s:15, c:C.mut, lines:2});

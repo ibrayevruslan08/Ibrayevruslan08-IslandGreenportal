@@ -1,9 +1,10 @@
 const {chromium} = require('playwright'); const fs = require('fs');
 const B = 'http://localhost:8765/', API = 'http://localhost:8790/';
+const ADMIN = (fs.readFileSync(require('path').join(__dirname, '..', 'backend', 'Code.gs'), 'utf8').match(/ADMIN_PASSWORD = '([^']*)'/) || [])[1];
 const data = fs.readFileSync(require('path').join(__dirname, '..', 'data.js'), 'utf8').replace(/api: '[^']*'/, "api: '" + API + "'");
 (async () => {
   const b = await chromium.launch(); const errs = [];
-  const mk = async () => {const c = await b.newContext({viewport:{width:1366, height:900}, acceptDownloads:true}); await c.route('**/data.js', r => r.fulfill({body:data, contentType:'application/javascript'}));
+  const mk = async () => {const c = await b.newContext({viewport:{width:1366, height:900}, acceptDownloads:true}); await c.route('**/data.js*', r => r.fulfill({body:data, contentType:'application/javascript'}));
     await c.addInitScript(() => {navigator.canShare = d => !!(d && d.files); navigator.share = async d => {window.__shared = {name:d.files[0].name, text:d.text}}});
     const p = await c.newPage(); p.on('pageerror', e => errs.push('PE ' + e.message)); p.on('console', m => {if (m.type() === 'error') errs.push('CE ' + m.text())}); return p};
   const ok = (c, m) => console.log((c ? 'OK  ' : 'FAIL') + ' ' + m);
@@ -37,7 +38,7 @@ const data = fs.readFileSync(require('path').join(__dirname, '..', 'data.js'), '
   fs.writeFileSync('/tmp/shots/wa2.txt', (await A.evaluate(() => window.__shared)).text);
   // admin
   await Ad.goto(B + '#/admin'); await Ad.waitForTimeout(400); await Ad.fill('[name=key]', 'bad'); await Ad.click('#admf button.gold'); await Ad.waitForTimeout(600); ok((await Ad.textContent('.err')).includes('Неверный'), 'admin bad pass');
-  await Ad.fill('[name=key]', 'IslandGreen2026'); await Ad.click('#admf button.gold'); await Ad.waitForTimeout(800);
+  await Ad.fill('[name=key]', ADMIN); await Ad.click('#admf button.gold'); await Ad.waitForTimeout(800);
   const t = await Ad.textContent('main'); ok(t.includes('Aliya Almas') && t.includes('aliya@example.com') && t.includes('+77758987677'), 'admin sees agent phone+email'); ok(!t.includes('КП собрано0') && (await Ad.textContent('.adm-k div:nth-child(3) b')) !== '0', 'admin KP count ' + await Ad.textContent('.adm-k div:nth-child(3) b'));
   await Ad.screenshot({path:'/tmp/shots/adm1.png'});
   await Ad.click('[data-act=atab][data-k=offers]'); await Ad.waitForTimeout(300); ok((await Ad.$$eval('table.adm-t tbody tr', x => x.length)) >= 1, 'admin offers ' + await Ad.$$eval('table.adm-t tbody tr', x => x.length)); await Ad.screenshot({path:'/tmp/shots/adm2.png'});
@@ -55,7 +56,7 @@ const data = fs.readFileSync(require('path').join(__dirname, '..', 'data.js'), '
   await Ad.click('[data-act=ablock]'); await Ad.waitForTimeout(800); await A.reload(); await A.waitForTimeout(1500); ok((await A.evaluate(() => location.hash)) === '#/', 'blocked agent logged out on reload');
   await Ad.click('[data-act=ablock]'); await Ad.waitForTimeout(800);
   // logo sync
-  await Bp.goto(B + '#/me'); await Bp.waitForTimeout(300); await Bp.setInputFiles('#logof', '/home/user/ig-site/img/gb-logo.png'); await Bp.waitForTimeout(1200);
+  await Bp.goto(B + '#/me'); await Bp.waitForTimeout(300); await Bp.setInputFiles('#logof', require('path').join(__dirname, '..', 'img', 'gb-logo.png')); await Bp.waitForTimeout(1200);
   const D2 = await mk(); await D2.goto(B + '#/login'); await D2.waitForTimeout(300); await D2.fill('[name=phone]', '+77758987677'); await D2.fill('[name=pass]', 'newpass9'); await D2.click('#authf button.gold'); await D2.waitForTimeout(900);
   ok(await D2.evaluate(() => !!(JSON.parse(localStorage.getItem('ig-me')).logo)), 'logo available on another device');
   // mobile admin

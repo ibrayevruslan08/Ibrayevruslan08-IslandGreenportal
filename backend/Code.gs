@@ -6,7 +6,7 @@
  * 2) Passwords of agents never reach the server in plain text: the browser sends a SHA-256 hash.
  * 3) Offers contain no client personal data — only units, prices and the payment plan.
  */
-const ADMIN_PASSWORD = 'IslandGreen2026';
+const ADMIN_PASSWORD = 'СМЕНИТЕ-ПАРОЛЬ';
 
 const AGENT_COLS = ['id', 'created', 'fn', 'ln', 'agency', 'role', 'city', 'email', 'phone', 'web', 'hash', 'token', 'lastLogin', 'logins', 'offers', 'blocked', 'logo'];
 const OFFER_COLS = ['id', 'agentId', 'agent', 'phone', 'name', 'units', 'total', 'brand', 'status', 'created', 'updated', 'json'];

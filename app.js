@@ -2,6 +2,10 @@
 (() => {
 'use strict';
 const D = window.IG;
+const I18 = window.CCI18N || {LANGS:[['ru', 'Русский', 'RU']], tr:s => s, lang:'ru', watch(){}, set(){}};
+const kpLang = () => (OFFER && OFFER.lang) || I18.lang;
+const langSel = (cls = '') => I18.LANGS.length > 1 ? `<label class="lsel ${cls}" data-notr><span class="sr">Language</span><select data-lang aria-label="Language">${I18.LANGS.map(([k, n, c]) => `<option value="${k}"${I18.lang === k ? ' selected' : ''}>${c}</option>`).join('')}</select></label>` : '';
+const langHtml = (cls = '') => I18.LANGS.length > 1 ? `<div class="lng ${cls}" data-notr role="group" aria-label="Language">${I18.LANGS.map(([k, n, c]) => `<button type="button" data-act="lang" data-l="${k}" title="${n}" aria-pressed="${I18.lang === k}">${c}</button>`).join('')}</div>` : '';
 const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
 const num = v => {const n = parseFloat(String(v ?? '').replace(/\s/g, '').replace(',', '.')); return isFinite(n) ? n : 0};
@@ -114,7 +118,7 @@ function extrasFor(pid, price){
 /* ---------- auth & storage ---------- */
 let ME = store.get('ig-me', null);
 let OFFERS = [];
-const blankOffer = () => ({id:uid('KP'), title:'', items:[], brand:'ig', show:{project:true, real:true, plans:true, extras:true, schedule:true}, note:'', status:'draft', created:today(), updated:today()});
+const blankOffer = () => ({id:uid('KP'), title:'', items:[], brand:'ig', lang:I18.lang, show:{project:true, real:true, plans:true, extras:true, schedule:true}, note:'', status:'draft', created:today(), updated:today()});
 let OFFER = null;
 const okey = () => 'ig-offers-' + (ME ? ME.phone : '');
 function loadMine(){OFFERS = store.get(okey(), []); OFFER = store.get('ig-draft-' + (ME ? ME.phone : ''), null) || blankOffer()}
@@ -204,7 +208,7 @@ function addToOffer(key, plan){
   if (inOffer(key)) return;
   const u = UK[key]; if (!u) return;
   OFFER.items.push({key, price:u.price || 0, plan:plan ? {...plan} : defPlan()}); OFFER.updated = today(); saveDraft(); navBadge();
-  toast(uname(u) + ' добавлен в КП');
+  toast(I18.tr('Добавлено в КП') + ': ' + I18.tr(uname(u)));
 }
 function removeFromOffer(key){OFFER.items = OFFER.items.filter(i => i.key !== key); saveDraft(); navBadge()}
 const offerTotal = o => (o.items || []).reduce((s, i) => s + schedule(i.price, i.plan).total, 0);
@@ -220,13 +224,13 @@ function storeOffer(status){
 }
 
 /* ---------- render: landing ---------- */
-const brandHtml = light => '<a class="brand' + (light ? ' light' : '') + '" href="#/"><img src="img/' + (light ? 'ig-logo-w' : 'ig-logo') + '.png" alt="Island Green Construction"><span>Портал<br>агента</span></a>';
+const brandHtml = light => '<a class="brand' + (light ? ' light' : '') + '" href="#/"><img src="img/' + (light ? 'ig-logo-w' : 'ig-logo') + '.png" alt="Island Green Construction"><span data-notr>' + esc(I18.tr('Портал агента')).replace(' ', ' <br>') + '</span></a>';
 function landing(){
   const all = UNITS.filter(u => u.st === 'a');
   return `<div class="pub">
   <header class="nav" id="nav"><div class="wrap">${brandHtml(true)}
     <nav class="links"><a href="#projects">Проекты</a><a href="#how">Как это работает</a><a href="#contacts">Контакты</a></nav>
-    <div class="nav-r">${ME ? `<a class="btn sm gold" href="#/units">Мой кабинет</a>` : `<button class="btn sm ghost-w" data-act="login">Войти</button><button class="btn sm gold" data-act="reg">Регистрация</button>`}</div>
+    <div class="nav-r">${langSel('dk')}${ME ? `<a class="btn sm gold" href="#/units">Мой кабинет</a>` : `<button class="btn sm ghost-w" data-act="login">Войти</button><button class="btn sm gold" data-act="reg">Регистрация</button>`}</div>
   </div></header>
   <section class="hero">
     <div class="hero-bg" style="background-image:url(${img('aq-hero')})"></div>
@@ -308,9 +312,10 @@ function shell(view, body){
   return `<div class="app">
   <aside class="side" id="side">${brandHtml(true)}
     <nav>${VIEWS.map(([v, n, i]) => `<a href="#/${v}" class="${view === v ? 'on' : ''}">${ic(i)}<span>${n}</span>${v === 'offer' ? `<em id="kpn"${OFFER.items.length ? '' : ' hidden'}>${OFFER.items.length}</em>` : ''}</a>`).join('')}</nav>
+    ${langHtml('side-l')}
     <div class="side-me"><div class="av">${esc(((ME.fn || '')[0] || '') + ((ME.ln || '')[0] || ''))}</div><div><b>${esc(ME.fn + ' ' + (ME.ln || ''))}</b><span>${esc(ME.agency || '')}</span></div><button data-act="logout" title="Выйти" aria-label="Выйти">${ic('out')}</button></div>
   </aside>
-  <div class="main"><div class="topm"><button class="burger" data-act="menu" aria-label="Меню">${ic('menu')}</button>${brandHtml(false)}<a href="#/offer" class="kpbtn">${ic('calc')}<em>${OFFER.items.length}</em></a></div>${body}</div></div>`;
+  <div class="main"><div class="topm"><button class="burger" data-act="menu" aria-label="Меню">${ic('menu')}</button>${brandHtml(false)}${langSel('top-l')}<a href="#/offer" class="kpbtn">${ic('calc')}<em>${OFFER.items.length}</em></a></div>${body}</div></div>`;
 }
 function navBadge(){const e = $('#kpn'); if (e) {e.textContent = OFFER.items.length; e.hidden = !OFFER.items.length} const m = $('.kpbtn em'); if (m) m.textContent = OFFER.items.length}
 const head = (title, sub, right = '') => `<header class="vh"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div>${right}</header>`;
@@ -478,6 +483,7 @@ function offerView(){
         ${o.brand === 'agent' && !ME.logo ? `<p class="hint">Загрузите логотип агентства в <a href="#/me">профиле</a> — он появится на обложке. Без него на обложке будет название агентства.</p>` : ''}
         <label class="fl"><span>Название КП (видите только вы)</span><input data-o="title" value="${esc(o.title)}" placeholder="Например: виллы у моря до £400 000"></label>
         <label class="fl"><span>Комментарий для клиента (необязательно)</span><textarea data-o="note" rows="3" placeholder="Например: отличный вариант под аренду — 600 м до моря.">${esc(o.note)}</textarea></label>
+        <div class="kplang"><span>Язык КП, PDF и текста для WhatsApp</span><div class="seg" data-notr>${I18.LANGS.map(([k, n]) => `<button type="button" data-act="kplang" data-l="${k}" aria-pressed="${kpLang() === k}">${n}</button>`).join('')}</div></div>
         <div class="checks">${[['project', 'Страница о проекте'], ['plans', 'Планировки'], ['real', 'Реальные фото готовых домов'], ['schedule', 'Полный график платежей'], ['extras', 'Дополнительные расходы (НДС, сборы)']].map(([k, n]) => `<label><input type="checkbox" data-show="${k}" ${o.show[k] ? 'checked' : ''}> ${n}</label>`).join('')}</div>
       </section>
       ${o.items.map((it, i) => kpItem(it, i)).join('')}
@@ -535,7 +541,7 @@ const TR = {а:'a',б:'b',в:'v',г:'g',д:'d',е:'e',ё:'e',ж:'zh',з:'z',и:'
 const latin = s => String(s).replace(/[а-яё]/gi, c => {const l = TR[c.toLowerCase()] || ''; return c === c.toLowerCase() ? l : l.charAt(0).toUpperCase() + l.slice(1)}).replace(/№\s*/g, 'No ').replace(/[^\w.\- ]+/g, ' ').replace(/\s+/g, ' ').trim();
 const fname = () => ('KP ' + latin(offerName(OFFER)).slice(0, 60) + ' ' + fdate(today())).trim().replace(/ /g, '_') + '.pdf';
 async function buildPdf(){
-  const ctx = {D, PJ, UK, typeOf, kindOf, ulabel, realFor, schedule, money, m2, dmy, extrasFor, specRows, planSummary, everyName, plural, PLANS, img};
+  const ctx = {D, PJ, UK, typeOf, kindOf, ulabel, realFor, schedule, money, m2, dmy, extrasFor, specRows, planSummary, everyName, plural, PLANS, img, tr:s => I18.tr(s, kpLang())};
   toast('Собираю PDF…', 20000);
   try {const blob = await window.IGPDF.build(OFFER, ME, ctx); $('#toast').hidden = true; return blob}
   catch (e) {console.error(e); toast('Не удалось собрать PDF: ' + e.message, 5000); return null}
@@ -546,31 +552,33 @@ async function download(blob){
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
 }
 function waText(){
+  const KL = kpLang(), T = x => I18.tr(x, KL), P = v => I18.pct ? I18.pct(v, KL) : v + '%';
   const ig = OFFER.brand === 'ig', many = OFFER.items.length > 1, L = [];
-  L.push('*Коммерческое предложение*' + (ig ? '\nIsland Green Construction · Северный Кипр' : ' · Северный Кипр'));
+  L.push('*' + T('Коммерческое предложение') + '*' + (ig ? '\nIsland Green Construction · ' + T('Северный Кипр') : ' · ' + T('Северный Кипр')));
   OFFER.items.forEach((it, i) => {
     const u = UK[it.key]; if (!u) return; const s = schedule(it.price, it.plan), p = PJ[u.pid], t = typeOf(u);
     L.push('');
-    L.push((many ? (i + 1) + '. ' : '🏠 ') + '*' + t.name + ', ' + ulabel(u) + '*');
-    L.push(p.name + ' · ' + p.place);
-    L.push([kindOf(u) !== t.cat ? kindOf(u) : '', u.rooms, m2(u.net), u.land ? 'участок ' + m2(u.land) : '', u.ter ? 'терраса ' + m2(u.ter) : '', u.roof ? 'крыша ' + m2(u.roof) : ''].filter(Boolean).join(' · '));
+    L.push((many ? (i + 1) + '. ' : '🏠 ') + '*' + T(t.name) + ', ' + T(ulabel(u)) + '*');
+    L.push(p.name + ' · ' + T(p.place));
+    L.push([kindOf(u) !== t.cat ? T(kindOf(u)) : '', T(u.rooms), T(m2(u.net)), u.land ? T('участок') + ' ' + T(m2(u.land)) : '', u.ter ? T('терраса') + ' ' + T(m2(u.ter)) : '', u.roof ? T('крыша') + ' ' + T(m2(u.roof)) : ''].filter(Boolean).join(' · '));
     L.push('');
-    L.push('💷 Цена: *' + money(s.total) + '*' + (s.disc ? ' (скидка ' + money(s.disc) + ')' : ''));
-    if (!s.inst.length) {L.push('💳 Оплата: 100% — бронь ' + money(s.dep) + ', остаток ' + money(s.total - s.dep) + ' до ' + dmy(s.rows[s.rows.length - 1].d))}
+    L.push('💷 ' + T('Цена') + ': *' + money(s.total) + '*' + (s.disc ? ' (' + T('скидка') + ' ' + money(s.disc) + ')' : ''));
+    if (!s.inst.length) {L.push('💳 ' + T('Оплата') + ': ' + P(100) + ' — ' + T('бронь') + ' ' + money(s.dep) + ', ' + T('остаток') + ' ' + money(s.total - s.dep) + ' ' + T('до') + ' ' + dmy(s.rows[s.rows.length - 1].d))}
     else {
-      L.push('💳 Рассрочка' + (s.markup ? '' : ' 0%') + ':');
-      L.push('• бронь: ' + money(s.dep) + ' — сразу');
-      if (s.downTotal - s.dep > 0.5) L.push('• первый взнос: ' + money(s.downTotal - s.dep) + ' — до ' + dmy(s.rows.find(r => r.k === 'down').d) + ' (вместе с бронью ' + s.downPct + '%)');
+      L.push('💳 ' + T('Рассрочка') + (s.markup ? '' : ' ' + P(0)) + ':');
+      L.push('• ' + T('бронь') + ': ' + money(s.dep) + ' — ' + T('сразу'));
+      if (s.downTotal - s.dep > 0.5) L.push('• ' + T('первый взнос') + ': ' + money(s.downTotal - s.dep) + ' — ' + T('до') + ' ' + dmy(s.rows.find(r => r.k === 'down').d) + ' (' + T('вместе с бронью') + ' ' + P(s.downPct) + ')');
+      const pays = n => T(n + ' ' + plural(n, 'платёж', 'платежа', 'платежей'));
       const pre = s.rows.filter(r => r.k === 'pre' || r.k === 'inst'), post = s.rows.filter(r => r.k === 'post');
-      if (pre.length) L.push('• ' + pre.length + ' ' + plural(pre.length, 'платёж', 'платежа', 'платежей') + ' по ' + money(pre[0].a) + ' ' + everyName(s.every) + (post.length ? ' до ключей' : '') + ', с ' + dmy(pre[0].d).slice(3));
-      if (post.length) L.push('• ' + post.length + ' ' + plural(post.length, 'платёж', 'платежа', 'платежей') + ' по ' + money(post[0].a) + ' ' + everyName(s.every) + ' после ключей');
-      L.push('• последний платёж: ' + dmy(s.end));
+      if (pre.length) L.push('• ' + pays(pre.length) + ' ' + T('по') + ' ' + money(pre[0].a) + ' ' + T(everyName(s.every)) + (post.length ? ' ' + T('до ключей') : '') + ', ' + T('с') + ' ' + dmy(pre[0].d).slice(3));
+      if (post.length) L.push('• ' + pays(post.length) + ' ' + T('по') + ' ' + money(post[0].a) + ' ' + T(everyName(s.every)) + ' ' + T('после ключей'));
+      L.push('• ' + T('последний платёж') + ': ' + dmy(s.end));
     }
   });
-  if (many) {L.push(''); L.push('Итого по предложению: *' + money(offerTotal(OFFER)) + '*')}
+  if (many) {L.push(''); L.push(T('Итого по предложению') + ': *' + money(offerTotal(OFFER)) + '*')}
   if (OFFER.note) {L.push(''); L.push('💬 ' + OFFER.note)}
-  L.push(''); L.push('📎 Фото, планировки и полный график платежей — в PDF.');
-  L.push(''); L.push('Ваш агент: *' + [ME.fn, ME.ln].filter(Boolean).join(' ') + '*' + (ME.agency ? ', ' + ME.agency : ''));
+  L.push(''); L.push('📎 ' + T('Фото, планировки и полный график платежей — в PDF.'));
+  L.push(''); L.push(T('Ваш агент') + ': *' + [ME.fn, ME.ln].filter(Boolean).join(' ') + '*' + (ME.agency ? ', ' + ME.agency : ''));
   L.push('📞 ' + ME.phone);
   return L.join('\n');
 }
@@ -593,11 +601,11 @@ async function doWa(){
     return;
   }
   await download(b);
-  showDlg(`<div class="wad"><h3>Отправка в WhatsApp</h3><p>PDF скачан. Откройте WhatsApp, выберите клиента и прикрепите файл из «Загрузок». Текст с кратким описанием уже подставлен.</p><pre>${esc(waText())}</pre><div class="wad-a"><a class="btn wa" href="${url}" target="_blank" rel="noopener">${ic('wa')} Открыть WhatsApp</a><button class="btn line" data-act="copywa">${ic('copy')} Скопировать текст</button></div><p class="muted">На телефоне PDF прикрепляется к сообщению автоматически.</p></div>`);
+  showDlg(`<div class="wad"><h3>Отправка в WhatsApp</h3><p>PDF скачан. Откройте WhatsApp, выберите клиента и прикрепите файл из «Загрузок». Текст с кратким описанием уже подставлен.</p><pre data-notr>${esc(waText())}</pre><div class="wad-a"><a class="btn wa" href="${url}" target="_blank" rel="noopener">${ic('wa')} Открыть WhatsApp</a><button class="btn line" data-act="copywa">${ic('copy')} Скопировать текст</button></div><p class="muted">На телефоне PDF прикрепляется к сообщению автоматически.</p></div>`);
 }
 async function preview(){
   if (!OFFER.items.length) return;
-  const ctx = {D, PJ, UK, typeOf, kindOf, ulabel, realFor, schedule, money, m2, dmy, extrasFor, specRows, planSummary, everyName, plural, PLANS, img};
+  const ctx = {D, PJ, UK, typeOf, kindOf, ulabel, realFor, schedule, money, m2, dmy, extrasFor, specRows, planSummary, everyName, plural, PLANS, img, tr:s => I18.tr(s, kpLang())};
   showDlg('<div class="pv"><div class="pv-h"><b>Предпросмотр КП</b><span>Страницы A4 так, как их увидит клиент</span></div><div class="pv-p" id="pvp"><div class="spin"></div></div></div>', 'wide');
   try {const cs = await window.IGPDF.pages(OFFER, ME, ctx); const box = $('#pvp'); box.innerHTML = ''; cs.forEach(c => {const i = new Image(); i.src = c.toDataURL('image/jpeg', .8); box.appendChild(i)})}
   catch (e) {console.error(e); $('#pvp').textContent = 'Ошибка: ' + e.message}
@@ -627,7 +635,7 @@ async function adminLoad(){
   if (route().v === 'admin') render();
 }
 function adminView(){
-  const top = `<header class="adm-top"><div class="wrap">${brandHtml(true)}<b class="adm-title">Админка</b>${ADM.data ? `<nav>${[['agents', 'Агенты'], ['offers', 'КП'], ['units', 'Объекты']].map(([k, n]) => `<button aria-pressed="${ADM.tab === k}" data-act="atab" data-k="${k}">${n}</button>`).join('')}</nav><div class="adm-r"><button class="btn sm ghost-w" data-act="aload">Обновить</button><button class="btn sm ghost-w" data-act="aout">Выйти</button></div>` : '<div class="adm-r"><a class="btn sm ghost-w" href="#/">На сайт</a></div>'}</div></header>`;
+  const top = `<header class="adm-top"><div class="wrap">${brandHtml(true)}<b class="adm-title">Админка</b>${ADM.data ? `<nav>${[['agents', 'Агенты'], ['offers', 'КП'], ['units', 'Объекты']].map(([k, n]) => `<button aria-pressed="${ADM.tab === k}" data-act="atab" data-k="${k}">${n}</button>`).join('')}</nav><div class="adm-r">${langHtml()}<button class="btn sm ghost-w" data-act="aload">Обновить</button><button class="btn sm ghost-w" data-act="aout">Выйти</button></div>` : '<div class="adm-r">' + langHtml() + '<a class="btn sm ghost-w" href="#/">На сайт</a></div>'}</div></header>`;
   if (!D.api) return top + `<main class="wrap adm"><section class="card adm-login"><h3>Сервер ещё не подключён</h3><p>Админка работает через Google Таблицу. Подключите её по инструкции <b>backend/SETUP.md</b> в репозитории и вставьте адрес сервера в <b>data.js</b>.</p></section></main>`;
   if (!ADM.data) return top + `<main class="wrap adm"><form class="card adm-login" id="admf"><div class="eyebrow dk">Island Green · портал агента</div><h3>Вход администратора</h3><label class="fl"><span>Пароль администратора</span><span class="pw"><input name="key" type="password" autocomplete="current-password" value="${esc(ADM.key)}" required><button type="button" class="eyeb" data-act="eyepass" aria-label="Показать пароль">${ic('eye')}</button></span></label><div class="err">${esc(ADM.err)}</div><button class="btn gold wide"${ADM.busy ? ' disabled' : ''}>${ADM.busy ? 'Проверяю…' : 'Войти'}</button></form></main>`;
   const d = ADM.data, ag = d.agents || [], of = d.offers || [], wk = Date.now() - 7 * 864e5;
@@ -718,6 +726,8 @@ document.addEventListener('click', async e => {
   if (a === 'lb') {lightbox(t.dataset.list.split(','), +t.dataset.i); return}
   if (a === 'lbp') {dlg._lb(dlg._i() - 1); return}
   if (a === 'lbn') {dlg._lb(dlg._i() + 1); return}
+  if (a === 'lang') return setLang(t.dataset.l);
+  if (a === 'kplang') {OFFER.lang = t.dataset.l; saveDraft(); const y = window.scrollY; render(); window.scrollTo(0, y); return}
   if (a === 'pdf') return doPdf();
   if (a === 'wa') return doWa();
   if (a === 'preview') return preview();
@@ -738,8 +748,10 @@ document.addEventListener('input', e => {
   if (e.target.dataset.f === 'q') {F.q = e.target.value; store.set('ig-filter', F); const g = $('#ugrid'); const us = filtered(); g.innerHTML = us.map(unitCard).join('') || '<div class="empty">Ничего не найдено.</div>'; $('.cnt').textContent = us.length + ' ' + plural(us.length, 'юнит', 'юнита', 'юнитов'); return}
   if (e.target.dataset.o) {OFFER[e.target.dataset.o] = e.target.value; saveDraft()}
 });
+function setLang(L){if (L === I18.lang) return; const y = window.scrollY, reopen = dlg.open && /^#\/(login|register)/.test(location.hash); I18.set(L); if (!OFFER.items.length) {OFFER.lang = L; saveDraft()} if (dlg.open && !reopen) dlgClose(); render(); I18.watch(); window.scrollTo(0, y)}
 document.addEventListener('change', e => {
   const el = e.target;
+  if (el.hasAttribute('data-lang')) return setLang(el.value);
   if (el.dataset.c) return calcInput(e);
   if (el.tagName === 'SELECT' && el.dataset.f) {F[el.dataset.f] = el.dataset.f === 'max' ? +el.value : el.value; store.set('ig-filter', F); rerenderUnits(); return}
   if (el.dataset.akey) {const k = el.dataset.akey, v = el.value; el.disabled = true; api('setStatus', {admin:ADM.key, key:k, status:v}).then(r => {if (r && r.ok) {applyStatus(r.units); toast(uname(UK[k]) + ': ' + ST[v])} else toast(errText(r)); render()}); return}
@@ -765,6 +777,7 @@ document.addEventListener('keydown', e => {if (dlg.open && dlg._lb && dlg.classL
 applyStatus(STATUS);
 if (ME) loadMine(); else OFFER = blankOffer();
 render();
+I18.watch();
 syncServer();
 window.IGAPP = {schedule, defPlan, UNITS, UK};
 })();
